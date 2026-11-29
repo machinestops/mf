@@ -101,7 +101,7 @@ elf_header phdr $00
 :base zq
 
 \ Name of the file to be written to. 0f uses a.out, so we'll use f.out.
-:out 'f.out
+:out 'f.out $00
 
 \ 'forth' words
 \ Ultimately, I want to write Forth, not assembly.
@@ -154,6 +154,8 @@ elf_header phdr $00
 %and $4821FE drop ;
 \ or rsi, rdi 
 %or  $4809FE drop ;
+\ sub rsi,rdi
+%- $4829FE ;
 
 \ mov rdi,[rdi]
 %@ $488B3F ;
@@ -199,6 +201,8 @@ elf_header phdr $00
 %sys_read moveax zd syscall ;
 \ fstat (fd, statbuf)
 %sys_fstat moveax $0500 zw syscall ;
+%sys_creat moveax $5500 zw syscall drop movrdirax ;
+%sys_write moveax $0100 zw syscall ;
 
 \ This program doesn't have much error checking. Error checking is large and complex.
 
@@ -219,12 +223,30 @@ elf_header phdr $00
     $01c7 ;
     
 \ Convert an ASCII representation of a byte from input into a byte in output. 
-:atob
+%atob
     i@+b h->b
     \ shl rdi,byte 0x4
     $48C1E704
-    i@+b h->b or
-ret
+    i@+b h->b or o!+b ;
+
+%flush
+    push/8 &outbuf @
+    push/
+    \ mov rdi,r15
+    $4C89FF
+    swap
+    -
+    push/4 $fd01 zw
+    push/8 &out
+    sys_creat
+    sys_write
+;
+
+\ Next: Routine that writes out the output buffer to f.out.
+\ Next: Routine that scans the input buffer for the next space or newline or \ and returns it as a string on the stack.
+\ Next: Routine that creates a dictionary entry.
+\ Next: Routine that retrieves a directory entry given a string, and performs the appropriate action.
+\ Next: Fixes/postcorrection buffer.
 
 :main
     \ Initialise the datastack pointer.
@@ -257,7 +279,9 @@ ret
     \ Initialise output buffer register and variable.
     \ mov r15,rdi
     $4989ff
-    push/8 &outbuf ! 
+    push/8 &outbuf !
+    atob
+    flush
     
 exit
 \ The only use of size is a qword value, so by adding a size label at the end, 
