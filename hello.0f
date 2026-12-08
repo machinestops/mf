@@ -104,6 +104,8 @@ elf_header phdr $00
 :out 'f.out $00
 
 \ 'forth' words
+\ TODO: Convert some of these to subroutines, and introduce call.
+\ TODO: Repurpose & to be relative, and unadorned to default to absolute and/or deferred.
 \ Ultimately, I want to write Forth, not assembly.
 \ 0f isn't a very powerful language, and I don't want to write an instruction encoder.
 \ It's meant to be reimplemented in itself, and x86_64 encoding is complex!
@@ -123,7 +125,7 @@ elf_header phdr $00
     $4889F2
     \ mov rsi, rdi
     $4889FE
-    \ encoding breaks down without this noop
+    \ encoding breaks down without this nop
     nop ;
 
 \ Since it doesn't modify RDI, push/ is dup.
@@ -154,8 +156,15 @@ elf_header phdr $00
 %and $4821FE drop ;
 \ or rsi, rdi 
 %or  $4809FE drop ;
+\ This definition is certainly incorrect, but I need to trace through the execution flow of flush to correct it.
 \ sub rsi,rdi
 %- $4829FE ;
+
+\ cmp rdi, byte +0x
+\ put your byte immediately after
+%=b $4883FF ; 
+
+%je ;
 
 \ mov rdi,[rdi]
 %@ $488B3F ;
@@ -202,6 +211,7 @@ elf_header phdr $00
 \ fstat (fd, statbuf)
 %sys_fstat moveax $0500 zw syscall ;
 %sys_creat moveax $5500 zw syscall drop movrdirax ;
+\ write (fd, buf, count)
 %sys_write moveax $0100 zw syscall ;
 
 \ This program doesn't have much error checking. Error checking is large and complex.
@@ -242,8 +252,41 @@ elf_header phdr $00
     sys_write
 ;
 
-\ Next: Routine that writes out the output buffer to f.out.
+\ Conditional jump.
+\ x86_64 does not have an immediate jump for 8 byte values.
+\ My program only generates 8 byte values for addresses.
+\ This is a problem.
+
+%if movrax ;
+%else
+    \ jne +0x2
+    $7500
+    \ jmp rax
+    $ffe0 ;
+
+
+:hello 'Hello $0a
+
+:greet
+    push/4 $0600 zw 
+    push/8 &hello
+    push/4 $0100 zw
+    sys_write
+    exit
+        
+
 \ Next: Routine that scans the input buffer for the next space or newline or \ and returns it as a string on the stack.
+
+
+\ Get character
+\ If it's a '\', read characters until newline
+\ If it's a newline or space, read next character
+\ If it isn't, advance until it is, then leave the number advanced on the stack
+\
+\:next i@+b ' ' = je &next '\n' = je &next '\' = je &comment 
+\:comment i@+b '\n' = jne &comment
+ 
+
 \ Next: Routine that creates a dictionary entry.
 \ Next: Routine that retrieves a directory entry given a string, and performs the appropriate action.
 \ Next: Fixes/postcorrection buffer.
@@ -280,12 +323,14 @@ elf_header phdr $00
     \ mov r15,rdi
     $4989ff
     push/8 &outbuf !
-    atob
-    flush
+    i@+b
+    =b '\ if &greet else exit
+\    flush
     
-exit
+
+
 \ The only use of size is a qword value, so by adding a size label at the end, 
-\ we can remove a feature from the language.
+\ we can remove a feature from the language. Technically, this produces an invalid elf file size, but I don't want to add more features.
 :size
 
 
