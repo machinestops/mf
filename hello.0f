@@ -260,7 +260,7 @@ elf_header phdr $00
 %if movrax ;
 %else
     \ jne +0x2
-    $7500
+    $7502
     \ jmp rax
     $ffe0 ;
 
