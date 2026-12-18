@@ -57,6 +57,7 @@ elf_header phdr $00
 \ 64bit modifier prefix
 %rex $48 ;
 %syscall  $0f05 ;
+%ret $c3 ;
 
 \ Move 32bit & 64bit immediate into register.
 \ These will be trimmed down the line.
@@ -160,16 +161,27 @@ elf_header phdr $00
 \ sub rsi,rdi
 %- $4829FE ;
 
+\ dec rdi
+%-1 $48FFCF ;
+
 \ cmp rdi, byte +0x
-\ put your byte immediately after
+\ put your byte immediately after.
 %=b $4883FF ; 
 
-%je ;
+\ jmp rax
+%jr $ffe0 ;
+\ call rax
+%cr $ffd0 ;
 
 \ mov rdi,[rdi]
 %@ $488B3F ;
 \ mov [rdi], rsi ;
 %! $488937 drop drop ;
+
+\ We do not have address registers, so this name isn't taken.
+\ Fetch one byte.
+\ movzx rdi,byte [rdi]
+%@b $480FB63F ;
 
 \ push rdi
 %>r $57 drop ;
@@ -194,6 +206,13 @@ elf_header phdr $00
     \ inc r14
     $49FFC6 ;
 
+%@i
+    push/
+    \ mov rdi,r14
+    $4C89F7 
+    -1 ;
+
+
 \ brk(NULL) - gives current segment
 \ brk(addr) - increases segment by that amount
 %brk
@@ -213,6 +232,8 @@ elf_header phdr $00
 %sys_creat moveax $5500 zw syscall drop movrdirax ;
 \ write (fd, buf, count)
 %sys_write moveax $0100 zw syscall ;
+
+%->1 push/4 $0100 zw sys_write ;
 
 \ This program doesn't have much error checking. Error checking is large and complex.
 
@@ -253,41 +274,58 @@ elf_header phdr $00
 ;
 
 \ Conditional jump.
-\ x86_64 does not have an immediate jump for 8 byte values.
-\ My program only generates 8 byte values for addresses.
-\ This is a problem.
+\ if &label else - jump to label if zflag is true.
+\ if &label unless - jump to label if zflag is false.
+\ Using this method allows me to avoid implementing relative addressing.
 
 %if movrax ;
 %else
     \ jne +0x2
-    $7502
-    \ jmp rax
-    $ffe0 ;
+    $7502 jr ;
 
-
-:hello 'Hello $0a
-
-:greet
-    push/4 $0600 zw 
-    push/8 &hello
-    push/4 $0100 zw
-    sys_write
-    exit
-        
-
-\ Next: Routine that scans the input buffer for the next space or newline or \ and returns it as a string on the stack.
+%unless
+    \ je +0x2
+    $7402 jr ;
 
 
 \ Get character
 \ If it's a '\', read characters until newline
 \ If it's a newline or space, read next character
-\ If it isn't, advance until it is, then leave the number advanced on the stack
-\
-\:next i@+b ' ' = je &next '\n' = je &next '\' = je &comment 
-\:comment i@+b '\n' = jne &comment
- 
+\ If it isn't, advance until it is, then leave the number of characters advanced on the stack.
+
+:(word) drop
+:word i@+b
+    =b '\  if &comment else
+    =b $20 if &blank else
+    =b $0a if &blank else
+    @i 
+    :next
+        i@+b
+        =b $20 if &fin else
+        =b $0a if &fin else
+        drop movrax &next jr
+    :fin drop @i swap - ret
+    :blank drop movrax &word jr
+    :comment drop i@+b =b $0a if &comment unless if &(word) else
+
+
+:identify
+    dup @b
+    =b '$ if &hex else 
+    =b '% if &macro else
+    movrax &other jr    
+    :hs 'hex $0a 
+    :hex push/4 $0400 zw push/8 &hs ->1 ret
+    :ms 'macro $0a 
+    :macro push/4 $0600 zw push/8 &ms ->1 ret
+    :es 'other $0a 
+    :other push/4 $0700 zw push/8 &es ->1 ret
 
 \ Next: Routine that creates a dictionary entry.
+\ 
+\ Next: Routine that processes a macro definition.
+\ if '%',
+\ Next: Routine that compiles a hex value given a word on the stack.
 \ Next: Routine that retrieves a directory entry given a string, and performs the appropriate action.
 \ Next: Fixes/postcorrection buffer.
 
@@ -323,8 +361,9 @@ elf_header phdr $00
     \ mov r15,rdi
     $4989ff
     push/8 &outbuf !
-    i@+b
-    =b '\ if &greet else exit
+    
+  
+    exit
 \    flush
     
 

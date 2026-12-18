@@ -49,7 +49,9 @@ for k in L:
     z = org + D[L[k]] 
     B = B[:k] + z.to_bytes(8, 'little')  + B[k+8:]
 
-print(len(B))
+print("executable size: " + str(len(B)))
+print("macros: " + str(len(M)))
+print("labels: " + str(len(D)))
 
 open("a.out", 'wb').write(B)
 

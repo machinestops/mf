@@ -16,5 +16,9 @@ define ap
  printf "\n"
 end
 display/i $pc
+set confirm off 
 starti
 record
+continue
+rsi
+
