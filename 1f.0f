@@ -304,12 +304,12 @@ elf_header phdr $00
     =b '\  if &comment else
     =b $20 if &blank else
     =b $0a if &blank else
-    @i 
+    drop @i 
     :next
         i@+b
         =b $20 if &fin else
         =b $0a if &fin else
-        drop drop movrax &next jr
+        drop movrax &next jr
     :fin drop @i swap - swap ret
     :blank drop movrax &word jr
     :comment drop i@+b =b $0a if &comment unless if &(word) else
@@ -321,11 +321,11 @@ elf_header phdr $00
     =b '% if &macro else
     movrax &other jr    
     :hs 'hex $0a 
-    :hex push/4 $0400 zw push/8 &hs ->1  ret
+    :hex push/4 $0400 zw push/8 &hs ->1 drop ret
     :ms 'macro $0a 
-    :macro push/4 $0600 zw push/8 &ms ->1  ret
+    :macro push/4 $0600 zw push/8 &ms ->1  drop ret
     :es 'other $0a 
-    :other push/4 $0600 zw push/8 &es ->1  ret
+    :other push/4 $0600 zw push/8 &es ->1  drop ret
 
 \ Next: Routine that creates a dictionary entry.
 \ 
@@ -376,8 +376,11 @@ elf_header phdr $00
 :main
 
     prelude
-    movrax &word cr
-    \ movrax &identify cr
+    \ We can now reach 597 executions! We no longer stack under or overflow.
+    :loop movrax &word cr swap
+    movrax &identify cr swap
+    drop drop
+    movrax &loop jr
     exit
 \    flush
     

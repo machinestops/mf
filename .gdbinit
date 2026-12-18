@@ -19,6 +19,4 @@ display/i $pc
 set confirm off 
 starti
 record
-continue
-rsi
 
