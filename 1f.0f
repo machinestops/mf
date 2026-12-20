@@ -98,14 +98,15 @@ elf_header phdr $00
 :outbuf zq
 \ Default value of the return stack.
 :R0 zq
-\ Default value of the system break.
-:base zq
+\ Value of the system break.
+:here zq
 \ Pointer for the dictionary.
 :dict zq
 \ Base pointer for the dictionary.
-:dict0
+:dict0 zq
 \ Name of the file to be written to. 0f uses a.out, so we'll use f.out.
 :out 'f.out
+
 
 \ 'forth' words
 \ TODO: Convert some of these to subroutines, and introduce call.
@@ -152,6 +153,9 @@ elf_header phdr $00
 
 \ xchg rsi,rdi
 %swap $4887FE ;
+
+\ mov rdi,rdx
+%over push/ $4889D7 ;
 
 \ These operations are commutative, so it's easy.
 \ add rsi, rdi
@@ -226,6 +230,7 @@ elf_header phdr $00
 
 %brk@ push/4 zd brk ;
 %brk+ brk@ + brk drop ;
+%alloc brk@ swap brk+ ;
 
 \ open(path, flags)
 %sys_open moveax $0200 zw syscall movrdirax ;
@@ -237,7 +242,7 @@ elf_header phdr $00
 \ write (fd, buf, count)
 %sys_write moveax $0100 zw syscall ;
 
-%->1 push/4 $0100 zw sys_write drop drop drop ;
+%->1 push/4 $0100 zw sys_write drop ;
 
 \ This program doesn't have much error checking. Error checking is large and complex.
 
@@ -264,6 +269,7 @@ elf_header phdr $00
     $48C1E704
     i@+b h->b or o!+b ;
 
+\ This needs review.
 %flush
     push/8 &outbuf @
     push/
@@ -315,24 +321,46 @@ elf_header phdr $00
     :comment drop i@+b =b $0a if &comment unless if &(word) else
 
 
-:identify
+:parse
     dup @b
     =b '$ if &hex else 
     =b '% if &macro else
     movrax &other jr    
-    :hs 'hex $0a 
-    :hex push/4 $0400 zw push/8 &hs ->1 drop ret
-    :ms 'macro $0a 
-    :macro push/4 $0600 zw push/8 &ms ->1  drop ret
-    :es 'other $0a 
-    :other push/4 $0600 zw push/8 &es ->1  drop ret
+
+    :hex 
+        \ decrement everything by 1 to ignore the $
+        +1 swap -1 swap
+        \ fetch the first character
+        dup b@ h->b
+        \ shl rdi,byte 0x4
+        $48C1E704
+        swap dup b@ h->b
+        rot or
+        \ loop it here
+    
+    :macro ret
+    
+    :other ret
 
 \ Next: Routine that creates a dictionary entry.
-\ 
 \ Next: Routine that processes a macro definition.
 \ Next: Routine that compiles a hex value given a word on the stack.
 \ Next: Routine that retrieves a directory entry given a string, and performs the appropriate action.
 \ Next: Fixes/postcorrection buffer.
+
+\ If we idenify the word as a macro definition:
+\ Create a dict entry.
+\ Read words until we find ;
+\ Return control to the main loop.
+\ This is just going to check the first character.
+\ Don't start your words with ;.
+\ We avoid a stringcmp this way.
+
+\:macro
+\    movrax &define cr
+\    :mloop
+\    movrax &word cr drop @b 
+\    =b '; if &mloop unless    
 
 
 %prelude
@@ -352,7 +380,7 @@ elf_header phdr $00
     \ 0x30 bytes offset from fstat structure is the file length. Retrieve it,
     push/4 $3000 zw + @
     \ and allocate memory of that length to act as the input buffer.
-    dup brk@ swap brk+ 
+    dup alloc
     \ current stack at this point is  buf, count, fd(0x3)
 
     \ Initialise input buffer register and variable.
@@ -364,29 +392,33 @@ elf_header phdr $00
     \ Discard after.
     drop drop drop
     \ Allocate space for the output buffer - 5kb. Conservative estimate.
-    brk@ push/4 $0014 zw brk+
+    push/4 $0014 zw 
     \ Initialise output buffer register and variable.
     \ mov r15,rdi
     $4989ff
     push/8 &outbuf !
     \ Allocate space for the dictionary - 5kb.
-    \ brk@ push/4 $0014 zw brk+ dup push/8 &dict0 ! push/8 &dict !
+    brk@ dup push/4 $0014 zw brk+ push/8 &dict0 ! push/8 &dict !
+
 ;
 
+:Space $20
 :main
 
     prelude
-    \ We can now reach 597 executions! We no longer stack under or overflow.
+
+    \ identify is unbalanced again
     :loop movrax &word cr swap
-    movrax &identify cr swap
+    ->1
     drop drop
+    push/4 $0100 zw push/8 &Space ->1 drop drop
     movrax &loop jr
     exit
 \    flush
     
 
 
-\ The only use of size is a qword value, so by adding a size label at the end, 
+\ The only use of !size is a qword value, so by adding a size label at the end, 
 \ we can remove a feature from the language. Technically, this produces an invalid elf file size, but I don't want to add more features.
 :size
 
