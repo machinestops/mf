@@ -140,6 +140,8 @@ elf_header phdr $00
 \ Push an 8 byte or 4 byte immediate.
 %push/8 push/ movrdi ;
 %push/4 push/ movedi ;
+\ mov al
+%push/1 push/ $B0 ;
 
 %drop
     \ mov rdi, rsi
@@ -197,10 +199,14 @@ $4887F7 ;
 \ mov [rdi], rsi ;
 %! $488937 drop drop ;
 
+
+
 \ We do not have address registers, so this name isn't taken.
 \ Fetch one byte.
 \ movzx rdi,byte [rdi]
 %@b $480FB63F ;
+\ mov [rdi], sil
+%!b $408837 drop drop ;
 
 \ push rdi
 %>r $57 drop ;
@@ -225,6 +231,8 @@ $4887F7 ;
     \ inc r14
     $49FFC6 ;
 
+\ The input buffer pointer pointers to the next empty character, so to get the pointer to the
+\ current characteryou subtract one.
 %@i
     push/
     \ mov rdi,r14
@@ -338,14 +346,14 @@ $4887F7 ;
 
 :parse
     dup @b
-    =b '$  if &hex else 
+    =b '$ if &hex else 
     =b '% if &macro else
+    =b ': if &label else
     movrax &other jr
-
 
     :hex drop
          ->1 
-        \ decrement everything by 1 to ignore the $
+        \ progress everything by 1 to ignore the $
         +1 swap -1 
         :hloop 
             swap dup @b
@@ -358,16 +366,32 @@ $4887F7 ;
         =b $00 if &hloop unless 
         drop drop ret
     
-    :macro drop  ->1 drop drop ret
-    
-    :other drop  ->1 drop drop ret
+    :macro drop  ->1 
+        movrax &define cr
+        \ TODO: add definition.
+        \ It'll be "dup rot" then an extra dict
+        \ We push once for stack balance.
+        push/ 
+        :mloop
+            drop 
+            movrax &word cr
+            swap drop @b
+        =b '; if &mloop unless
+        drop
+        ret
+        
+    :label drop  ->1 drop drop ret
+    :other drop  -> drop drop ret
+
+\ TODO: actually define things (3rd value).
+:define
+    swap -1 push/8 &dict @ !b
+    +1 push/8 &dict 1+ !
+    push/8 &dict dup @ push/4 $0900 zw + swap ! ret
 
 
-     
-\ Next: Routine that creates a dictionary entry.
-\ Next: Routine that processes a macro definition.
-\ Next: Routine that compiles a hex value given a word on the stack.
-\ Next: Routine that retrieves a directory entry given a string, and performs the appropriate action.
+\ Next: string comparison routine.
+\ Next: Routine that retrieves a dictionary entry given a string, and performs the appropriate action.
 \ Next: Fixes/postcorrection buffer.
 
 \ If we idenify the word as a macro definition:
@@ -377,13 +401,6 @@ $4887F7 ;
 \ This is just going to check the first character.
 \ Don't start your words with ;.
 \ We avoid a stringcmp this way.
-
-\:macro
-\    movrax &define cr
-\    :mloop
-\    movrax &word cr drop @b 
-\    =b '; if &mloop unless    
-
 
 %prelude
     \ Initialise the datastack pointer.
@@ -399,7 +416,7 @@ $4887F7 ;
     brk@ swap push/4 $9000 zw brk+
     sys_fstat
     swap
-    \ 0x30 bytes offset from fstat structure is the file length. Retrieve it,
+    \ 0x30 bytes into the fstat structure is the file length. Retrieve it,
     push/4 $3000 zw + @
     \ and allocate memory of that length to act as the input buffer.
     dup alloc
@@ -425,7 +442,7 @@ $4887F7 ;
 
 ;
 
-:S $20
+:S $0a
 %space push/4 $0100 zw push/8 &S ->1 drop drop ;
 :main
 
