@@ -105,7 +105,7 @@ elf_header phdr $00
 \ Base pointer for the dictionary.
 :dict0 zq
 \ Name of the file to be written to. 0f uses a.out, so we'll use f.out.
-:out 'f.out
+:out 'f.out $00
 
 
 \ 'forth' words
@@ -157,6 +157,14 @@ elf_header phdr $00
 \ mov rdi,rdx
 %over push/ $4889D7 ;
 
+
+\ ( a b c -- b c a )
+%rot
+\ xchg rsi, rdx
+$4887D6
+xchg rdi, rsi
+$4887F7 ;
+
 \ These operations are commutative, so it's easy.
 \ add rsi, rdi
 %+ $4801FE drop ;
@@ -170,6 +178,9 @@ elf_header phdr $00
 
 \ dec rdi
 %-1 $48FFCF ;
+\ inc rdi
+%+1 $48FFC7 ;
+
 
 \ cmp rdi, byte +0x
 \ Put your byte immediately after.
@@ -257,8 +268,12 @@ elf_header phdr $00
     $c1e806
     \ mov bl, 0x9
     $b309
+    \push rdx
+    $52
     \ mul rbx
     $48f7e3
+    \ pop rdx
+    $5a
     \ add edi, eax
     $01c7 ;
     
@@ -316,32 +331,39 @@ elf_header phdr $00
         =b $20 if &fin else
         =b $0a if &fin else
         drop movrax &next jr
-    :fin drop @i swap - swap ret
+    :fin drop @i swap - ret
     :blank drop movrax &word jr
     :comment drop i@+b =b $0a if &comment unless if &(word) else
 
 
 :parse
     dup @b
-    =b '$ if &hex else 
+    =b '$  if &hex else 
     =b '% if &macro else
-    movrax &other jr    
+    movrax &other jr
 
-    :hex 
+
+    :hex drop
+         ->1 
         \ decrement everything by 1 to ignore the $
-        +1 swap -1 swap
-        \ fetch the first character
-        dup b@ h->b
-        \ shl rdi,byte 0x4
-        $48C1E704
-        swap dup b@ h->b
-        rot or
-        \ loop it here
+        +1 swap -1 
+        :hloop 
+            swap dup @b
+            h->b
+            \ shl rdi,byte 0x4
+            $48C1E704
+            swap +1 dup @b h->b 
+            rot or o!+b
+            swap -1 -1 
+        =b $00 if &hloop unless 
+        drop drop ret
     
-    :macro ret
+    :macro drop  ->1 drop drop ret
     
-    :other ret
+    :other drop  ->1 drop drop ret
 
+
+     
 \ Next: Routine that creates a dictionary entry.
 \ Next: Routine that processes a macro definition.
 \ Next: Routine that compiles a hex value given a word on the stack.
@@ -392,29 +414,32 @@ elf_header phdr $00
     \ Discard after.
     drop drop drop
     \ Allocate space for the output buffer - 5kb. Conservative estimate.
-    push/4 $0014 zw 
+    push/4 $0014 zw alloc
     \ Initialise output buffer register and variable.
     \ mov r15,rdi
     $4989ff
     push/8 &outbuf !
     \ Allocate space for the dictionary - 5kb.
-    brk@ dup push/4 $0014 zw brk+ push/8 &dict0 ! push/8 &dict !
+    brk@ dup push/4 $0014 zw brk+
+     push/8 &dict0 ! push/8 &dict !
 
 ;
 
-:Space $20
+:S $20
+%space push/4 $0100 zw push/8 &S ->1 drop drop ;
 :main
 
     prelude
-
-    \ identify is unbalanced again
-    :loop movrax &word cr swap
-    ->1
-    drop drop
-    push/4 $0100 zw push/8 &Space ->1 drop drop
-    movrax &loop jr
+    push/4 $2500 zw
+    :loop
+    movrax &word cr
+    movrax &parse cr
+    space
+    -1 =b $00 if &loop unless
+    
+    flush
     exit
-\    flush
+
     
 
 
